@@ -1,0 +1,42 @@
+name: SM-TX Live This Week
+on:
+  schedule:
+    # 6:23am / 6:23pm Central in winter; 7:23am / 7:23pm during DST.
+    - cron: '23 0,12 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Fetch and parse without importing
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: live-week-scraper
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Collect Live This Week
+        env:
+          SM_TX_API_KEY: ${{ github.ref == 'refs/heads/main' && github.event.inputs.dry_run != 'true' && secrets.SM_TX_API_KEY || '' }}
+          SM_TX_REPORT_PATH: ${{ runner.temp }}/live-week-report.json
+        run: |
+          if [ "${{ github.ref }}" != "refs/heads/main" ] || [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            node scripts/scrape-live-week.cjs --dry-run
+          else
+            node scripts/scrape-live-week.cjs
+          fi
+      - name: Save source report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-week-report
+          path: ${{ runner.temp }}/live-week-report.json
+          retention-days: 30

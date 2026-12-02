@@ -513,6 +513,7 @@ function parsePath(url) {
 const SCRAPER_WORKFLOW_MAP = {
   'smtx-event-scraper':   'event-scraper.yml',
   'smtx-browser-scraper': 'browser-scraper.yml',
+  'smtx-live-week-scraper': 'live-week-scraper.yml',
 };
 
 async function getWorkflowState(env, workflow) {

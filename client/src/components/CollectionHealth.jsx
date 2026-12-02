@@ -13,6 +13,11 @@ export default function CollectionHealth({ jobs, jobRuns }) {
       return <article key={job.id} style={{ padding: '1rem 0', borderBottom: '1px solid var(--muted)' }}>
         <h4>{job.id}: {jobHealth(job, runs)}</h4>
         <p>{job.workflow_state === 'disabled_inactivity' ? 'GitHub disabled this schedule after inactivity. Re-enable the workflow in GitHub.' : 'Check GitHub Actions if a scheduled run is overdue.'}</p>
+        {job.id === 'smtx-live-week-scraper' && <p>
+          Retrieval: {metadata(runs[0]).retrieval_status || 'Not recorded'} · Import: {metadata(runs[0]).import_status || 'Not recorded'}<br />
+          Last retrieved: {metadata(runs[0]).last_retrieval_at ? new Date(metadata(runs[0]).last_retrieval_at).toLocaleString() : 'Not recorded'}<br />
+          Last imported: {metadata(runs[0]).last_import_at ? new Date(metadata(runs[0]).last_import_at).toLocaleString() : 'Not recorded'}
+        </p>}
         {runs[0]?.error_message && <p role="status">{runs[0].error_message}</p>}
         {sources.map(source => {
           const prior = metadata(runs[1]).sources?.find(s => s.source === source.source);

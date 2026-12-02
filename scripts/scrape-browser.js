@@ -981,136 +981,6 @@ async function scrapeDowntownSanMarcos(browser) {
 // Weekly live music listings: venue, act, time. Updated every week by the site.
 // Page is server-side rendered — uses plain HTTPS fetch + regex (no Playwright needed).
 
-async function scrapeVisitSMListenLive(_browser) {
-  await upsertEventSource({
-    id: 'visit-san-marcos-live',
-    type: 'web',
-    name: 'Visit San Marcos — Live This Week',
-    url: LISTEN_SM_URL,
-    frequency: 'daily',
-  });
-  const SOURCE = 'Visit San Marcos Live Music';
-  const events = [];
-
-  const MONTH_NUMS = {
-    JAN:1, FEB:2, MAR:3, APR:4, MAY:5, JUN:6,
-    JUL:7, AUG:8, SEP:9, OCT:10, NOV:11, DEC:12,
-    JANUARY:1, FEBRUARY:2, MARCH:3, APRIL:4, JUNE:6,
-    JULY:7, AUGUST:8, SEPTEMBER:9, OCTOBER:10, NOVEMBER:11, DECEMBER:12
-  };
-
-  console.log(`\n[${SOURCE}] Fetching ${LISTEN_SM_URL}`);
-
-  try {
-    // Plain HTTPS fetch — page is server-side rendered
-    const html = await new Promise((resolve, reject) => {
-      const options = {
-        hostname: 'www.visitsanmarcos.com',
-        path: '/listen-san-marcos/live-this-week/',
-        method: 'GET',
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SM-TX-Scraper/1.0)' },
-      };
-      const req = https.request(options, (res) => {
-        // Handle redirects
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          reject(new Error(`Redirect to ${res.headers.location} — update URL`));
-          return;
-        }
-        if (res.statusCode < 200 || res.statusCode >= 300) {
-          res.resume();
-          reject(new Error(`Source HTTP ${res.statusCode}: Live This Week could not be retrieved`));
-          return;
-        }
-        let data = '';
-        res.on('data', chunk => data += chunk);
-        res.on('end', () => resolve(data));
-      });
-      req.on('error', reject);
-      req.setTimeout(15000, () => req.destroy(new Error('Request timeout')));
-      req.end();
-    });
-
-    // Structure: <h3>WEDNESDAY - FEB 25</h3> followed by <div>...</div> blocks containing
-    // <div><a href="...">Venue</a> - Act description (time)</div> lines
-    const stripTags = s => s
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&amp;/g,'&').replace(/&apos;/g,"'").replace(/&#x27;/g,"'")
-      .replace(/&#xA0;/g,' ').replace(/&nbsp;/g,' ').replace(/&#8211;/g,'–')
-      .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"')
-      .replace(/\s+/g,' ').trim();
-
-    const now = new Date();
-
-    // Split HTML by <h3> tags to get day sections
-    const sections = html.split(/<h3>/i);
-    for (const section of sections.slice(1)) {
-      // Extract header text
-      const headerClose = section.indexOf('</h3>');
-      if (headerClose === -1) continue;
-      const headerText = stripTags(section.slice(0, headerClose));
-
-      // Must be a day header: "WEDNESDAY - FEB 25" or "WEDNESDAY - JUNE 10"
-      const dayMatch = headerText.match(/[A-Z]+DAY\s*[-–]\s*(JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|AUG(?:UST)?|SEP(?:TEMBER)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)\s+(\d{1,2})/i);
-      if (!dayMatch) continue;
-
-      const mon = MONTH_NUMS[dayMatch[1].toUpperCase()];
-      const day = parseInt(dayMatch[2]);
-      if (!mon || !day) continue;
-
-      let year = now.getFullYear();
-      if (mon < now.getMonth() + 1 || (mon === now.getMonth() + 1 && day < now.getDate())) year++;
-      const isoDate = buildDate(year, mon, day);
-      if (!isWithinLookahead(isoDate)) continue;
-
-      // Content is everything after </h3> up to the next <h3>
-      const content = section.slice(headerClose + 5).split(/<h3>/i)[0];
-
-      // Find all <a> tags with their surrounding div context
-      const linkRe = /<a\s[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>([\s\S]*?)(?=<(?:a|div|h[1-6])\s|$)/gi;
-      let lm;
-      while ((lm = linkRe.exec(content)) !== null) {
-        const venueName = stripTags(lm[2]).trim();
-        const afterText = stripTags(lm[3]).replace(/^[\s\-–\u00A0]+/, '').trim();
-
-        if (!venueName || venueName.length < 2) continue;
-        if (!afterText || afterText.length < 3) continue;
-
-        // Extract time "(7pm)", "(7:30pm)", "(10pm)"
-        const timeMatch = afterText.match(/\((\d{1,2}(?::\d{2})?\s*(?:am|pm))\)/i);
-        const time = timeMatch ? timeMatch[1] : null;
-        const act = afterText.replace(/\s*\(\d{1,2}(?::\d{2})?\s*(?:am|pm)\)\s*/gi, '').trim();
-
-        if (!act || act.length < 3) continue;
-
-        const name = `${venueName}: ${act}`.slice(0, 150);
-        const event = {
-          name,
-          date_start: isoDate,
-          time: time || null,
-          venue_name: venueName,
-          venue_address: 'San Marcos, TX',
-          category: 'music',
-          description: act,
-          url: LISTEN_SM_URL,
-          source: 'scraped',
-          cost: 'free',
-          kid_friendly: false,
-          pet_friendly: false,
-          age_21_plus: false,
-        };
-
-        const clean = sanitize(event);
-        if (clean) events.push(clean);
-      }
-    }
-  } catch (err) {
-    recordError(`[${SOURCE}] Error: ${err.message}`);
-  }
-
-  console.log(`[${SOURCE}] Total events: ${events.length}`);
-  return { source: SOURCE, events };
-}
-
 // ─── SCRAPER 5: Cheatham Street Warehouse ────────────────────────────────────
 // Spacecrafted CMS — events loaded via JS. Extracts from .eventColl-item DOM nodes.
 
@@ -1505,7 +1375,7 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
   const results = [];
 
-  for (const [label, scraper] of [['Taproom San Marcos',scrapeTaproom], ['Visit San Marcos',scrapeVisitSanMarcos], ['Visit San Marcos Calendar',scrapeVisitSanMarcosCalendar], ['Downtown San Marcos',scrapeDowntownSanMarcos], ['Visit San Marcos Live Music',scrapeVisitSMListenLive], ['Cheatham Street Warehouse',scrapeCheathamStreet], ['Downtown Industry',scrapeIndustryTX], ['Summer in the Park',scrapeSummerInThePark]]) {
+  for (const [label, scraper] of [['Taproom San Marcos',scrapeTaproom], ['Visit San Marcos',scrapeVisitSanMarcos], ['Visit San Marcos Calendar',scrapeVisitSanMarcosCalendar], ['Downtown San Marcos',scrapeDowntownSanMarcos], ['Cheatham Street Warehouse',scrapeCheathamStreet], ['Downtown Industry',scrapeIndustryTX], ['Summer in the Park',scrapeSummerInThePark]]) {
     const result = await collectSource(label, async () => {
       const result = await scraper(browser);
       for (const event of result.events) {

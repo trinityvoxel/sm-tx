@@ -21,7 +21,8 @@ function jobHealth(job, runs, now = Date.now()) {
   const last = runs?.[0];
   if (!last) return 'No run recorded';
   const stamp = Date.parse(last.finished_at || last.started_at);
-  const maxHours = job.id === 'smtx-event-scraper' ? 36 : 120;
+  if(job.id === 'smtx-live-week-scraper' && (!metadata(last).last_retrieval_at || now-Date.parse(metadata(last).last_retrieval_at)>86400000)) return 'Retrieval overdue — over 24 hours';
+  const maxHours = job.id === 'smtx-live-week-scraper' ? 24 : job.id === 'smtx-event-scraper' ? 36 : 120;
   if (!Number.isFinite(stamp) || now - stamp > maxHours * 3600000) return 'Overdue';
   if (last.status !== 'success') return 'Failed / partial';
   const sources = metadata(last).sources;
